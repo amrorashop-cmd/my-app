@@ -1,0 +1,1367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+  <title>Order Helper</title>
+  <style>
+    :root {
+      --primary: #2563eb;    /* Blue */
+      --success: #16a34a;    /* Green */
+      --danger: #dc2626;     /* Red */
+      --text: #1f2937;       /* Dark text */
+      --subtext: #6b7280;    /* Subtle text */
+      --bg: #f3f4f6;         /* Light background */
+      --card: #ffffff;       /* White card */
+      --border: #e5e7eb;     /* Border gray */
+      --shadow-soft: 0 4px 12px rgba(0,0,0,0.05);
+      --shadow-medium: 0 8px 25px rgba(0,0,0,0.1);
+      /* New color for confirmed status - made it a bit darker */
+      --confirmed-bg: #d9f3e4; /* A slightly deeper light green */
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent; /* For mobile devices */
+      touch-action: manipulation; /* Smooth scrolling and interaction */
+    }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      line-height: 1.5;
+      padding: 15px;
+      transition: background-color 0.3s ease;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 480px;
+      flex-grow: 15;
+    }
+
+    /* 🔐 Login Card */
+    .login-card {
+      margin: auto;
+      background: var(--card);
+      padding: 40px 30px;
+      border-radius: 20px;
+      box-shadow: var(--shadow-medium);
+      text-align: center;
+      width: 100%;
+      transform: translateY(-20px);
+      opacity: 0;
+      animation: fadeIn 0.8s forwards;
+    }
+
+    .login-card h2 {
+      font-size: 2rem;
+      font-weight: 600;
+      color: var(--primary);
+      margin-bottom: 25px;
+      letter-spacing: -1px;
+    }
+
+    .login-card input {
+      width: 100%;
+      padding: 15px;
+      margin-bottom: 20px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      font-size: 18px;
+      text-align: center;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .login-card input:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+    }
+
+    .login-card button {
+      width: 100%;
+      padding: 15px;
+      background: var(--primary);
+      color: white;
+      border: none;
+      border-radius: 12px;
+      font-size: 18px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.2s, transform 0.2s;
+    }
+    .login-card button:hover { background: #1d4ed8; }
+    .login-card button:active { background: #1e40af; transform: scale(0.98); }
+
+    /* 📦 Dashboard Card */
+    .dashboard {
+      flex: 1;
+      display: none;
+      flex-direction: column;
+      background: var(--card);
+      border-radius: 20px;
+      box-shadow: var(--shadow-medium);
+      padding: 25px;
+      transition: border 0.4s ease, box-shadow 0.4s ease, background-color 0.3s ease;
+      animation: slideInUp 0.6s forwards;
+      border: 2px solid transparent;
+    }
+    
+    /* NEW CONFIRMED CONTAINER STYLE */
+    .dashboard-content.confirmed-bg {
+        background-color: var(--confirmed-bg);
+        border: 2px solid var(--success);
+        box-shadow: 0 8px 30px rgba(22, 163, 74, 0.2);
+        animation: colorPulse 0.8s forwards;
+    }
+    /* NEW PENDING CONTAINER STYLE */
+    .dashboard-content.pending-bg {
+        background-color: var(--card);
+        border: 2px solid var(--danger);
+        box-shadow: 0 8px 30px rgba(220, 38, 38, 0.2);
+        animation: colorReset 0.8s forwards;
+    }
+    /* Separate content for the animation */
+    #dashboardContent {
+        background-color: var(--card);
+        padding: 25px;
+        border-radius: 20px;
+        transition: background-color 0.4s ease, box-shadow 0.4s ease, border-color 0.4s ease;
+    }
+
+    /* 🔍 Search + Status */
+    .top-bar {
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+      margin-bottom: 20px;
+    }
+    .status {
+      text-align: center;
+      font-weight: 600;
+      font-size: 1.1rem;
+    }
+    .status span { margin: 0 8px; font-weight: 700; }
+    #pendingCount { color: var(--danger); }
+    #confirmedCount { color: var(--success); }
+
+    .search-bar {
+      display: flex;
+      background: var(--bg);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .search-bar input {
+      flex: 1;
+      border: none;
+      padding: 12px;
+      font-size: 16px;
+      background: transparent;
+      text-align: center;
+      outline: none;
+    }
+    .search-bar button {
+      background: var(--primary);
+      color: white;
+      border: none;
+      padding: 0 16px;
+      cursor: pointer;
+      transition: background-color 0.2s;
+    }
+    .search-bar button:hover { background: #1d4ed8; }
+    .search-bar button:active { background: #1e40af; transform: scale(0.98); }
+
+    /* Date Filter and Revenue - NEW STYLES */
+    .date-filter-group {
+      background: #fff;
+      padding: 20px 24px;
+      border-radius: 12px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.06);
+      min-width: 320px;
+      text-align: center;
+      margin-bottom: 20px;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      justify-content: center;
+      margin-bottom: 18px;
+    }
+    .btn {
+      flex: 1;
+      padding: 10px 14px;
+      border: 1px solid #e5e7eb;
+      background: #f9fafb;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 500;
+      transition: all .2s;
+    }
+    .btn:hover { background: #f3f4f6; }
+    .btn.active {
+      background: var(--success); /* Using success color for active state */
+      color: #fff;
+      border-color: var(--success);
+    }
+    /* Adjusted date input width */
+    input[type="date"] {
+      width: 120px; /* Reduced width */
+      padding: 9px 12px;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .revenue-display {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .revenue-display span {
+      color: var(--success);
+      font-size: 22px;
+      font-weight: 800;
+    }
+
+    /* Order Info */
+    .order-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 15px;
+    }
+    .order-id {
+      font-weight: 600;
+      color: var(--primary);
+      font-size: 1.2rem;
+    }
+    .delete-btn {
+      background: var(--danger);
+      border: none;
+      padding: 8px 12px;
+      border-radius: 8px;
+      color: white;
+      cursor: pointer;
+      transition: background-color 0.2s, transform 0.2s;
+      font-size: 1rem;
+    }
+    .delete-btn:hover { background: #b91c1c; }
+    .delete-btn:active { background: #991b1b; transform: scale(0.95); }
+
+    #productName {
+      text-align: center;
+      color: var(--subtext);
+      font-style: italic;
+      margin-bottom: 8px;
+    }
+    #price {
+      text-align: center;
+      font-weight: bold;
+      font-size: 1.2rem;
+      margin-bottom: 20px;
+    }
+
+    /* Fields */
+    .field-row {
+      display: flex;
+      align-items: center;
+      margin-bottom: 12px;
+      gap: 10px;
+    }
+    .field-row input {
+      flex: 1;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      font-size: 16px;
+      color: var(--text);
+    }
+    /* Fixed phone input width issue */
+    .field-row input#phone {
+        min-width: 0;
+        flex-basis: 0;
+        flex-grow: 1;
+    }
+    .field-row button {
+      background: var(--primary);
+      border: none;
+      color: white;
+      padding: 10px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background-color 0.2s, transform 0.2s;
+      font-size: 1.1rem;
+    }
+    .field-row button:hover { background: #1d4ed8; }
+    .field-row button:active { background: #1e40af; transform: scale(0.95); }
+    .field-row button.call-btn { background: var(--success); }
+    .field-row button.call-btn:hover { background: #15803d; }
+    .field-row button.call-btn:active { background: #14532d; }
+    /* Ensure all buttons have the same size and are aligned */
+    .field-row button {
+        flex-shrink: 0;
+        width: 48px; /* Fixed width for consistent size */
+        padding: 10px 0; /* Adjusted padding to center the icon */
+    }
+
+
+    /* Bottom Buttons */
+    .bottom-actions {
+      margin-top: auto;
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .bottom-actions button {
+      flex: 1;
+      padding: 14px;
+      font-size: 16px;
+      border: none;
+      border-radius: 12px;
+      color: white;
+      cursor: pointer;
+      font-weight: 600;
+      min-width: 150px;
+      transition: background-color 0.2s, transform 0.2s;
+    }
+    .confirm-btn { background: var(--success); }
+    .confirm-btn:hover { background: #15803d; }
+    .confirm-btn:active { background: #14532d; transform: scale(0.98); }
+    .unconfirm-btn { background: var(--danger); }
+    .unconfirm-btn:hover { background: #b91c1c; }
+    .unconfirm-btn:active { background: #991b1b; transform: scale(0.98); }
+    .copy-all-btn { background: var(--primary); }
+    .copy-all-btn:hover { background: #1d4ed8; }
+    .copy-all-btn:active { background: #1e40af; transform: scale(0.98); }
+    .confirm-btn:disabled { background: #9ca3af; cursor: not-allowed; }
+
+    /* Navigation */
+    .navigation {
+      display: flex;
+      justify-content: space-between;
+      margin: 15px 0;
+    }
+    .navigation button {
+      flex: 1;
+      margin: 0 5px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      cursor: pointer;
+      transition: background-color 0.2s, transform 0.2s;
+    }
+    .navigation button:hover { background: var(--border); }
+    .navigation button:active { background: #d1d5db; transform: scale(0.98); }
+    .navigation button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* Popups */
+    .popup-overlay {
+      position: fixed; top: 0; left: 0;
+      width: 100%; height: 100%;
+      background: rgba(0,0,0,0.6);
+      display: none;
+      justify-content: center;
+      align-items: center;
+      z-index: 1000;
+      animation: fadeIn 0.3s forwards;
+    }
+    .popup {
+      background: var(--card);
+      padding: 25px;
+      border-radius: 16px;
+      width: 90%;
+      max-width: 450px;
+      max-height: 80vh;
+      box-shadow: var(--shadow-medium);
+      transform: translateY(-20px);
+      animation: slideInFromTop 0.4s forwards;
+      display: flex;
+      flex-direction: column;
+    }
+    
+    .popup-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0 0 10px 0;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 12px;
+    }
+    .popup-header h3 {
+      margin: 0;
+      text-align: center;
+      font-size: 1.4rem;
+      flex-grow: 1;
+    }
+    
+    .popup-close {
+      background: none;
+      border: none;
+      font-size: 24px;
+      line-height: 1;
+      cursor: pointer;
+      color: var(--subtext);
+      transition: color 0.2s;
+      padding: 5px;
+      margin: -5px;
+    }
+    .popup-close:hover { color: var(--danger); }
+    
+    .popup-content {
+      overflow-y: auto;
+      flex-grow: 1;
+    }
+    
+    /* NEW POPUP LIST ITEM STYLES */
+    .popup-list-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px;
+      margin: 8px 0;
+      border-radius: 10px;
+      background: var(--bg);
+      transition: background-color 0.2s;
+      font-size: 1rem;
+      color: var(--text);
+    }
+
+    .popup-list-item:hover {
+        background: var(--border);
+    }
+    
+    .popup-list-item-name {
+        flex-grow: 1;
+        text-align: left;
+    }
+
+    .popup-list-item-button {
+      padding: 8px 16px;
+      border: none;
+      border-radius: 8px;
+      background: var(--primary);
+      color: white;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.2s, transform 0.2s;
+    }
+    .popup-list-item-button:hover { background: #1d4ed8; }
+    .popup-list-item-button:active { transform: scale(0.95); }
+
+    .utility-buttons {
+      display: none;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 20px;
+      width: 100%;
+    }
+    .utility-buttons button {
+      flex: 1;
+      padding: 12px;
+      border-radius: 10px;
+      font-size: 16px;
+      border: none;
+      color: white;
+      cursor: pointer;
+      transition: background-color 0.2s, transform 0.2s;
+    }
+    .utility-buttons .pending-btn { background: var(--primary); }
+    .utility-buttons .pending-btn:hover { background: #1d4ed8; }
+    .utility-buttons .pending-btn:active { background: #1e40af; }
+    .utility-buttons .bin-btn { background: var(--danger); }
+    .utility-buttons .bin-btn:hover { background: #b91c1c; }
+    .utility-buttons .bin-btn:active { background: #991b1b; }
+    .utility-buttons .logout-btn { background: #6b7280; }
+    .utility-buttons .logout-btn:hover { background: #4b5563; }
+    .utility-buttons .logout-btn:active { background: #374151; }
+
+    /* Toggle Switches */
+    .toggle-group {
+      display: flex;
+      justify-content: center;
+      gap: 20px;
+      margin-bottom: 15px;
+    }
+    .toggle-container {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .toggle-switch {
+      position: relative;
+      display: inline-block;
+      width: 50px;
+      height: 28px;
+    }
+    .toggle-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background-color: #ccc;
+      transition: 0.4s;
+      border-radius: 28px;
+    }
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 20px;
+      width: 20px;
+      left: 4px;
+      bottom: 4px;
+      background-color: white;
+      transition: 0.4s;
+      border-radius: 50%;
+    }
+    #pendingToggle:checked + .slider { background-color: var(--danger); }
+    #confirmedToggle:checked + .slider { background-color: var(--success); }
+    input:checked + .slider:before { transform: translateX(22px); }
+
+    .dashboard-message {
+      text-align: center;
+      padding-top: 50px;
+      display: none;
+      font-weight: 600;
+      color: var(--subtext);
+      font-size: 1.2rem;
+    }
+    .dashboard-message.active {
+      display: block;
+    }
+
+    /* Custom Confirmation Modal */
+    .confirm-modal {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0,0,0,0.6);
+      display: none;
+      justify-content: center;
+      align-items: center;
+      z-index: 1001;
+      animation: fadeIn 0.3s forwards;
+    }
+    .confirm-modal-content {
+      background: var(--card);
+      padding: 30px;
+      border-radius: 16px;
+      width: 90%;
+      max-width: 400px;
+      box-shadow: var(--shadow-medium);
+      text-align: center;
+      animation: slideInFromTop 0.4s forwards;
+    }
+    .confirm-modal-content h3 {
+      font-size: 1.5rem;
+      margin-bottom: 15px;
+    }
+    .confirm-modal-content p {
+      margin-bottom: 25px;
+      color: var(--subtext);
+    }
+    .confirm-modal-buttons {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+    }
+    .confirm-modal-buttons button {
+      padding: 12px 20px;
+      border: none;
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      flex: 1;
+      transition: background-color 0.2s, transform 0.2s;
+    }
+    .confirm-modal-buttons .confirm-yes {
+      background: var(--danger);
+      color: white;
+    }
+    .confirm-modal-buttons .confirm-yes:hover { background: #b91c1c; }
+    .confirm-modal-buttons .confirm-no {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .confirm-modal-buttons .confirm-no:hover { background: var(--border); }
+
+    /* Custom General Alert Modal */
+    .alert-modal {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0,0,0,0.6);
+      display: none;
+      justify-content: center;
+      align-items: center;
+      z-index: 1002;
+      animation: fadeIn 0.3s forwards;
+    }
+    .alert-modal-content {
+      background: var(--card);
+      padding: 30px;
+      border-radius: 16px;
+      width: 90%;
+      max-width: 400px;
+      box-shadow: var(--shadow-medium);
+      text-align: center;
+      animation: slideInFromTop 0.4s forwards;
+    }
+    .alert-modal-content p {
+      margin: 0 0 20px 0;
+      font-size: 1.1rem;
+      color: var(--text);
+    }
+    .alert-modal-content .alert-title {
+      font-weight: 600;
+      color: var(--primary);
+      margin-bottom: 10px;
+    }
+    .alert-modal-content button {
+      padding: 12px 20px;
+      border: none;
+      border-radius: 10px;
+      background: var(--primary);
+      color: white;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.2s;
+    }
+    .alert-modal-content button:hover { background: #1d4ed8; }
+
+
+    /* Animations */
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes slideInUp {
+      from { opacity: 0; transform: translateY(15px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes slideInFromTop {
+      from { transform: translateY(-30px) scale(0.98); opacity: 0; }
+      to { transform: translateY(0) scale(1); opacity: 1; }
+    }
+    
+    /* NEW CONFIRMATION ANIMATION */
+    @keyframes colorPulse {
+        0% { background-color: var(--card); }
+        50% { background-color: var(--confirmed-bg); }
+        100% { background-color: var(--confirmed-bg); }
+    }
+    /* NEW UNCONFIRMATION ANIMATION */
+    @keyframes colorReset {
+        0% { background-color: var(--confirmed-bg); }
+        50% { background-color: var(--card); }
+        100% { background-color: var(--card); }
+    }
+
+    @media(max-width: 480px){
+      body { padding: 10px; }
+      .container { padding: 0; }
+      .dashboard { padding: 15px; }
+      .bottom-actions button { min-width: unset; }
+      .utility-buttons { gap: 8px; }
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div id="loginPage" class="login-card">
+    <h2>Amrora</h2>
+    <p>Please enter your password to continue.</p>
+    <input type="password" id="passwordInput" placeholder="Password" inputmode="numeric">
+    <button onclick="checkPassword()">Login</button>
+  </div>
+
+  <div id="orderDashboard" class="dashboard">
+    <div class="top-bar">
+      <div class="status">
+        <span id="pendingCount">--</span> Pending | 
+        <span id="confirmedCount">--</span> Confirmed
+      </div>
+      <div class="search-bar">
+        <input type="number" id="searchBox" placeholder="Order ID">
+        <button onclick="searchOrder()">Search</button>
+      </div>
+    </div>
+    
+    <div class="date-filter-group">
+      <div class="controls">
+        <button id="todayBtn" class="btn" onclick="setDateFilter('today')">Today</button>
+        <button id="yesterdayBtn" class="btn" onclick="setDateFilter('yesterday')">Yesterday</button>
+        <input id="dateFilter" type="date">
+      </div>
+      <div class="revenue-display">Total Revenue: <span id="todayRevenue">₹0</span></div>
+    </div>
+    <div class="toggle-group">
+      <div class="toggle-container">
+        <label class="toggle-switch">
+          <input type="checkbox" id="pendingToggle" onchange="toggleOrderView('pending')">
+          <span class="slider"></span>
+        </label>
+        <span>Pending</span>
+      </div>
+      <div class="toggle-container">
+        <label class="toggle-switch">
+          <input type="checkbox" id="confirmedToggle" onchange="toggleOrderView('confirmed')">
+          <span class="slider"></span>
+        </label>
+        <span>Confirmed</span>
+      </div>
+    </div>
+
+    <div class="navigation" id="navigationButtons">
+      <button id="prevBtn" onclick="prevOrder()">← Previous</button>
+      <button id="nextBtn" onclick="nextOrder()">Next →</button>
+    </div>
+    
+    <div id="dashboardContent" class="dashboard-content">
+      <div class="order-header">
+        <div class="order-id">Order: <span id="orderId">--</span></div>
+        <button class="delete-btn" onclick="showDeleteConfirmModal()">🗑</button>
+      </div>
+
+      <div id="productName"></div>
+      <div id="price">₹<span id="orderPrice">--</span></div>
+
+      <div class="field-row">
+        <input readonly id="name" placeholder="Name">
+        <button onclick="copy('name')">📋</button>
+      </div>
+      <div class="field-row">
+        <input readonly id="phone" placeholder="Phone">
+        <button onclick="copy('phone')">📋</button>
+        <button class="call-btn" onclick="callCustomer()">📞</button>
+      </div>
+      <div class="field-row">
+        <input readonly id="landmark" placeholder="Landmark">
+        <button onclick="copy('landmark')">📋</button>
+      </div>
+      <div class="field-row">
+        <input readonly id="address" placeholder="Address">
+        <button onclick="copy('address')">📋</button>
+      </div>
+      <div class="field-row">
+        <input readonly id="pincode" placeholder="Pincode">
+        <button onclick="copy('pincode')">📋</button>
+      </div>
+      <div class="field-row">
+        <input readonly id="city" placeholder="City">
+        <button onclick="copy('city')">📋</button>
+      </div>
+      <div class="field-row">
+        <input readonly id="state" placeholder="State">
+        <button onclick="copy('state')">📋</button>
+      </div>
+
+      <div class="bottom-actions">
+        <button class="copy-all-btn" onclick="copyAll()">📦 Copy All</button>
+        <button class="confirm-btn" id="confirmButton" onclick="confirmOrder()">✅ Confirm</button>
+        <button class="unconfirm-btn" id="unconfirmButton" onclick="showUnconfirmModal()">❌ Unconfirm</button>
+      </div>
+    </div>
+    
+    <div id="noOrdersMessage" class="dashboard-message">
+        <h3>🎉 All Orders Confirmed! 🎉</h3>
+    </div>
+    
+  </div>
+
+  <div class="utility-buttons" id="utilityButtons">
+    <button class="pending-btn" onclick="showPendingPopup()">📋 Pending</button>
+    <button class="bin-btn" onclick="showRecycleBinPopup()">🗑️ Bin</button>
+    <button class="logout-btn" onclick="logout()">🚪 Logout</button>
+  </div>
+</div>
+
+<div id="pendingPopup" class="popup-overlay" onclick="closePopup(event)">
+  <div class="popup" onclick="event.stopPropagation()">
+    <div class="popup-header">
+      <h3>Today's Pending Orders</h3>
+      <button class="popup-close" onclick="closePopup(null, 'pendingPopup')">&times;</button>
+    </div>
+    <div class="popup-content" id="pendingList"></div>
+  </div>
+</div>
+
+<div id="recycleBinPopup" class="popup-overlay" onclick="closePopup(event)">
+  <div class="popup" onclick="event.stopPropagation()">
+    <div class="popup-header">
+      <h3>Recycle Bin</h3>
+      <button class="popup-close" onclick="closePopup(null, 'recycleBinPopup')">&times;</button>
+    </div>
+    <div class="popup-content" id="recycleBinList"></div>
+  </div>
+</div>
+
+<div id="unconfirmModal" class="confirm-modal">
+    <div class="confirm-modal-content">
+        <h3>Unconfirm Order?</h3>
+        <p>Are you sure you want to change this order to a pending status?</p>
+        <div class="confirm-modal-buttons">
+            <button class="confirm-yes" onclick="unconfirmOrder(true)">Yes, Unconfirm</button>
+            <button class="confirm-no" onclick="unconfirmOrder(false)">No, Cancel</button>
+        </div>
+    </div>
+</div>
+
+<div id="deleteConfirmModal" class="confirm-modal">
+    <div class="confirm-modal-content">
+        <h3 id="deleteTitle"></h3>
+        <p id="deleteMessage"></p>
+        <div class="confirm-modal-buttons">
+            <button class="confirm-yes" onclick="deleteOrder(true)">OK</button>
+            <button class="confirm-no" onclick="deleteOrder(false)">CANCEL</button>
+        </div>
+    </div>
+</div>
+
+<div id="generalAlertModal" class="alert-modal">
+    <div class="alert-modal-content">
+        <div class="alert-title" id="alertTitle"></div>
+        <p id="alertMessage"></p>
+        <button onclick="closeGeneralAlert()">OK</button>
+    </div>
+</div>
+
+
+<script>
+  // Correct URL with gid=0 added
+  const sheetURL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTPhds1HWhfOmvt3CWWC6xrVFhzAPchWlfCzRHqk5Bxc5MMPnnNvN6uiET9q9OoI5RBrU1hgyopZiQF/pub?output=csv';
+  const PASSWORD = '969377';
+
+  let orders = [], allOrders = [], index = 0, currentView = 'all';
+  let isDataLoaded = false;
+
+  // 🔐 Login Check
+  function checkPassword() {
+    const pass = document.getElementById('passwordInput').value;
+    if (pass === PASSWORD) {
+      localStorage.setItem('loggedIn', 'true');
+      showDashboard();
+    } else {
+      showGeneralAlert("Wrong Password", "Please enter the correct password.");
+    }
+  }
+
+  function showDashboard() {
+    document.getElementById('loginPage').style.display = 'none';
+    document.getElementById('orderDashboard').style.display = 'flex';
+    document.getElementById('utilityButtons').style.display = 'flex';
+    
+    // Set default date filter to today
+    setDateFilter('today');
+  }
+
+  function logout() {
+      if (confirm("Are you sure you want to log out?")) {
+          localStorage.removeItem('loggedIn');
+          location.reload();
+      }
+  }
+  
+  // New function to set date filter
+  function setDateFilter(period) {
+    const dateInput = document.getElementById('dateFilter');
+    const today = new Date();
+    
+    let targetDate;
+    if (period === 'today') {
+      targetDate = today;
+    } else if (period === 'yesterday') {
+      targetDate = new Date(today);
+      targetDate.setDate(today.getDate() - 1);
+    } else {
+      targetDate = new Date(period);
+    }
+    dateInput.value = targetDate.toISOString().split('T')[0];
+    
+    // Update active state of buttons
+    const todayBtn = document.getElementById('todayBtn');
+    const yesterdayBtn = document.getElementById('yesterdayBtn');
+    todayBtn.classList.remove('active');
+    yesterdayBtn.classList.remove('active');
+    
+    if (period === 'today') {
+        todayBtn.classList.add('active');
+    } else if (period === 'yesterday') {
+        yesterdayBtn.classList.add('active');
+    }
+
+    if (isDataLoaded) {
+      filterAndLoadOrders();
+    }
+  }
+
+  // 📥 Load Data from Google Sheet CSV
+  // Optimized to load only once
+  async function initializeData() {
+    try {
+      const res = await fetch(sheetURL);
+      if (!res.ok) {
+        throw new Error(`HTTP error! status: ${res.status}`);
+      }
+      const csv = await res.text();
+      const rows = csv.trim().split('\n').slice(1);
+      
+      allOrders = rows.map(row => {
+          const cols = row.split(',').map(c => c.trim());
+          const date = cols[10] ? new Date(cols[10]) : null;
+          return [...cols.slice(0, 10), date];
+      });
+      isDataLoaded = true;
+
+      // After fetching, immediately filter and load
+      filterAndLoadOrders();
+      
+    } catch (e) {
+      showGeneralAlert("Load Error", "Check your internet connection and sheet link.");
+      console.error("Fetch Error:", e);
+    }
+  }
+
+  function filterAndLoadOrders() {
+    const showPending = document.getElementById('pendingToggle').checked;
+    const showConfirmed = document.getElementById('confirmedToggle').checked;
+    const deletedOrders = JSON.parse(localStorage.getItem('deletedOrders') || '[]');
+    const selectedDate = document.getElementById('dateFilter').value;
+    
+    orders = allOrders.filter(order => {
+      const id = order[0];
+      const isConfirmed = localStorage.getItem(`confirmed_${id}`) === 'true';
+      const isDeleted = deletedOrders.includes(id);
+      
+      if (isDeleted) return false;
+      
+      const orderDate = order[10];
+      if (selectedDate && orderDate) {
+          const selectedDateStr = new Date(selectedDate).toISOString().split('T')[0];
+          const orderDateStr = orderDate.toISOString().split('T')[0];
+          if (selectedDateStr !== orderDateStr) {
+              return false;
+          }
+      }
+
+      if (showPending) {
+        return !isConfirmed;
+      } else if (showConfirmed) {
+        return isConfirmed;
+      } else {
+        return true;
+      }
+    });
+
+    const contentDiv = document.getElementById('dashboardContent');
+    const noOrdersMessage = document.getElementById('noOrdersMessage');
+    
+    if (orders.length > 0) {
+      contentDiv.style.display = 'block';
+      noOrdersMessage.style.display = 'none';
+      index = 0;
+      loadOrder(index);
+    } else {
+      contentDiv.style.display = 'none';
+      noOrdersMessage.style.display = 'block';
+      updateCounts(); // No orders to show, but counts might still be non-zero
+    }
+    updateRevenue();
+    updateCounts();
+  }
+
+  // UPDATED FUNCTION to correctly calculate revenue
+  function updateRevenue() {
+    const selectedDate = document.getElementById('dateFilter').value;
+    let totalRevenue = 0;
+
+    if (!selectedDate) {
+        document.getElementById('todayRevenue').textContent = `₹0`;
+        return;
+    }
+    
+    const revenueOrders = allOrders.filter(order => {
+        const id = order[0];
+        const isConfirmed = localStorage.getItem(`confirmed_${id}`) === 'true';
+        const orderDate = order[10];
+        
+        if (!orderDate || !selectedDate) return false;
+        
+        const selectedDateStr = new Date(selectedDate).toISOString().split('T')[0];
+        const orderDateStr = orderDate.toISOString().split('T')[0];
+        
+        return isConfirmed && selectedDateStr === orderDateStr;
+    });
+
+    revenueOrders.forEach(order => {
+        const price = parseFloat(order[8].replace(/[₹,]/g, ''));
+        if (!isNaN(price)) {
+            totalRevenue += price;
+        }
+    });
+
+    document.getElementById('todayRevenue').textContent = `₹${totalRevenue}`;
+  }
+
+  // 📦 Load order details
+  function loadOrder(i) {
+    if (i < 0 || i >= orders.length) return;
+    index = i;
+
+    const [id, name, phone, address, landmark, pincode, city, state, price, product] = orders[i];
+    
+    document.getElementById('orderId').textContent = id;
+    document.getElementById('name').value = name;
+    document.getElementById('phone').value = phone.replace(/\D/g, '').slice(-10);
+    document.getElementById('address').value = address;
+    document.getElementById('landmark').value = landmark;
+    document.getElementById('pincode').value = pincode;
+    document.getElementById('city').value = city;
+    document.getElementById('state').value = state;
+    document.getElementById('orderPrice').textContent = price;
+    document.getElementById('productName').textContent = product ? `Product: ${product}` : '';
+
+    updateUIforConfirmation();
+    updateNavigationButtons();
+  }
+  
+  // Update UI based on confirmation status
+  function updateUIforConfirmation() {
+    const id = document.getElementById('orderId').textContent;
+    const isConfirmed = localStorage.getItem(`confirmed_${id}`) === 'true';
+    
+    const dashboardContent = document.getElementById('dashboardContent');
+    const confirmButton = document.getElementById('confirmButton');
+    const unconfirmButton = document.getElementById('unconfirmButton');
+
+    // NEW LOGIC: Add/remove classes based on status
+    if (isConfirmed) {
+      dashboardContent.classList.add('confirmed-bg');
+      dashboardContent.classList.remove('pending-bg');
+      confirmButton.style.display = 'none';
+      unconfirmButton.style.display = 'inline-block';
+    } else {
+      dashboardContent.classList.add('pending-bg');
+      dashboardContent.classList.remove('confirmed-bg');
+      confirmButton.style.display = 'inline-block';
+      unconfirmButton.style.display = 'none';
+    }
+    updateCounts();
+  }
+
+  // Update navigation buttons enabled/disabled state
+  function updateNavigationButtons() {
+      document.getElementById('prevBtn').disabled = index <= 0;
+      document.getElementById('nextBtn').disabled = index >= orders.length - 1;
+  }
+  
+  // 📝 Confirm an order
+  function confirmOrder() {
+    const id = document.getElementById('orderId').textContent;
+    if (id) {
+      localStorage.setItem(`confirmed_${id}`, 'true');
+      updateUIforConfirmation();
+      
+      // Delay to ensure animation is visible before filtering
+      setTimeout(() => {
+        filterAndLoadOrders();
+      }, 500);
+    }
+  }
+
+  function showUnconfirmModal() {
+      document.getElementById('unconfirmModal').style.display = 'flex';
+  }
+
+  // ❌ Unconfirm an order
+  function unconfirmOrder(isConfirmed) {
+      const id = document.getElementById('orderId').textContent;
+      document.getElementById('unconfirmModal').style.display = 'none';
+
+      if (isConfirmed && id) {
+          localStorage.removeItem(`confirmed_${id}`);
+          updateUIforConfirmation();
+          // Delay to ensure animation is visible before filtering
+          setTimeout(() => {
+            filterAndLoadOrders();
+          }, 500);
+      }
+  }
+
+  // 🗑️ Show custom delete confirmation modal
+  function showDeleteConfirmModal() {
+    const id = document.getElementById('orderId').textContent.trim();
+    document.getElementById('deleteTitle').textContent = `Delete Order #${id}?`;
+    document.getElementById('deleteMessage').textContent = `Are you sure you want to delete order #${id}? It will be moved to the Recycle Bin.`;
+    document.getElementById('deleteConfirmModal').style.display = 'flex';
+  }
+
+  // 🗑️ Delete/Archive an order
+  function deleteOrder(isConfirmed) {
+      const id = document.getElementById('orderId').textContent.trim();
+      document.getElementById('deleteConfirmModal').style.display = 'none';
+      if (isConfirmed) {
+          let deletedOrders = JSON.parse(localStorage.getItem('deletedOrders') || '[]');
+          deletedOrders.push(id);
+          localStorage.setItem('deletedOrders', JSON.stringify(deletedOrders));
+
+          if (localStorage.getItem(`confirmed_${id}`)) {
+              localStorage.removeItem(`confirmed_${id}`);
+          }
+          
+          filterAndLoadOrders();
+      }
+  }
+
+
+  // 📋 Copy individual field
+  function copy(id) {
+    const field = document.getElementById(id);
+    navigator.clipboard.writeText(field.value.trim());
+    showGeneralAlert("Copied!", `"${field.value.trim()}" has been copied to clipboard.`);
+  }
+
+  // 📞 Call customer
+  function callCustomer() {
+    const phone = document.getElementById('phone').value;
+    if (phone) {
+      const cleanPhone = phone.replace(/\D/g, '');
+      window.location.href = `tel:${cleanPhone}`;
+    }
+  }
+
+  // 📋 Copy All
+  function copyAll() {
+    const fields = ['name', 'phone', 'landmark', 'address', 'pincode', 'city', 'state'];
+    const text = fields.map(f => document.getElementById(f).value.trim()).join('\n');
+    navigator.clipboard.writeText(text).then(() => {
+      showGeneralAlert("Copied All!", "All information has been copied to clipboard!");
+    });
+  }
+
+  // ⏭️ Next Order
+  function nextOrder() {
+    if (index < orders.length - 1) {
+      loadOrder(index + 1);
+    }
+  }
+
+  // ⏮️ Previous Order
+  function prevOrder() {
+    if (index > 0) {
+      loadOrder(index - 1);
+    }
+  }
+
+  // 🔍 Search Order by Number
+  function searchOrder() {
+    const num = document.getElementById('searchBox').value.trim();
+    if (!num) return;
+    const orderId = `#${num}`;
+    const i = orders.findIndex(order => order[0] === orderId);
+    if (i !== -1) {
+      loadOrder(i);
+    } else {
+      showGeneralAlert("Order Not Found", "Please enter a valid order number.");
+    }
+  }
+
+  // 📊 Update Pending & Confirmed Counts (Today's count)
+  function updateCounts() {
+    const deletedIds = JSON.parse(localStorage.getItem('deletedOrders') || '[]');
+    const selectedDate = document.getElementById('dateFilter').value;
+    
+    // Filter all orders for the selected date
+    const dailyOrders = allOrders.filter(order => {
+        const orderDate = order[10];
+        if (!orderDate || !selectedDate) return false;
+        const selectedDateStr = new Date(selectedDate).toISOString().split('T')[0];
+        const orderDateStr = orderDate.toISOString().split('T')[0];
+        return selectedDateStr === orderDateStr;
+    });
+
+    const confirmedCount = dailyOrders.filter(order => {
+      const id = order[0];
+      return localStorage.getItem(`confirmed_${id}`) === 'true' && !deletedIds.includes(id);
+    }).length;
+
+    const pendingCount = dailyOrders.filter(order => {
+      const id = order[0];
+      const isConfirmed = localStorage.getItem(`confirmed_${id}`) === 'true';
+      const isDeleted = deletedIds.includes(id);
+      return !isConfirmed && !isDeleted;
+    }).length;
+
+    document.getElementById('pendingCount').textContent = pendingCount;
+    document.getElementById('confirmedCount').textContent = confirmedCount;
+  }
+
+  // 🧾 Show list of pending orders (Today's only)
+  function showPendingPopup() {
+    const list = document.getElementById("pendingList");
+    list.innerHTML = '';
+    const deletedOrders = JSON.parse(localStorage.getItem('deletedOrders') || '[]');
+    const selectedDate = document.getElementById('dateFilter').value;
+    
+    const pendingOrders = allOrders.filter(order => {
+      const id = order[0];
+      const isConfirmed = localStorage.getItem(`confirmed_${id}`) === 'true';
+      const orderDate = order[10];
+
+      if (!orderDate || !selectedDate) return false;
+      const selectedDateStr = new Date(selectedDate).toISOString().split('T')[0];
+      const orderDateStr = orderDate.toISOString().split('T')[0];
+      
+      return !isConfirmed && !deletedOrders.includes(id) && selectedDateStr === orderDateStr;
+    });
+
+    if (pendingOrders.length === 0) {
+      list.innerHTML = `<p style="text-align:center; color:var(--subtext);">No pending orders for today.</p>`;
+    } else {
+      pendingOrders.forEach(order => {
+        const item = document.createElement('div');
+        item.classList.add('popup-list-item');
+        item.innerHTML = `
+            <span class="popup-list-item-name">${order[1]} (ID: ${order[0]})</span>
+            <button class="popup-list-item-button">Go to</button>
+        `;
+        item.onclick = () => {
+          document.getElementById('pendingToggle').checked = true;
+          document.getElementById('confirmedToggle').checked = false;
+          filterAndLoadOrders();
+          const mainIndex = orders.findIndex(o => o[0] === order[0]);
+          if (mainIndex !== -1) loadOrder(mainIndex);
+          closePopup(null, 'pendingPopup');
+        };
+        list.appendChild(item);
+      });
+    }
+    document.getElementById("pendingPopup").style.display = "flex";
+  }
+
+  // 🗑️ Show Recycle Bin (All time)
+  function showRecycleBinPopup() {
+    const list = document.getElementById("recycleBinList");
+    list.innerHTML = '';
+    const deletedIds = JSON.parse(localStorage.getItem('deletedOrders') || '[]');
+
+    const deletedOrders = allOrders.filter(order => deletedIds.includes(order[0]));
+
+    if (deletedOrders.length === 0) {
+      list.innerHTML = `<p style="text-align:center; color:var(--subtext);">Recycle Bin is empty.</p>`;
+    } else {
+      deletedOrders.forEach(order => {
+        const item = document.createElement('div');
+        item.classList.add('popup-list-item');
+        item.innerHTML = `
+          <span class="popup-list-item-name">${order[1]} (ID: ${order[0]})</span>
+          <button class="popup-list-item-button">Restore</button>
+        `;
+        item.onclick = () => {
+          restoreOrder(order[0]);
+          closePopup(null, 'recycleBinPopup');
+        };
+        list.appendChild(item);
+      });
+    }
+    document.getElementById("recycleBinPopup").style.display = "flex";
+  }
+
+  // 🔄 Restore order from Recycle Bin
+  function restoreOrder(orderId) {
+    let deletedOrders = JSON.parse(localStorage.getItem('deletedOrders') || '[]');
+    const newDeletedOrders = deletedOrders.filter(id => id !== orderId);
+    localStorage.setItem('deletedOrders', JSON.stringify(newDeletedOrders));
+    filterAndLoadOrders();
+  }
+
+  // ❌ Close popup
+  function closePopup(event, popupId) {
+    if (event && event.target.id === popupId) {
+      document.getElementById(popupId).style.display = 'none';
+    } else if (popupId) {
+      document.getElementById(popupId).style.display = 'none';
+    }
+  }
+
+  // Handle the 'Show Only Pending' and 'Show Only Confirmed' toggles
+  function toggleOrderView(view) {
+    const pendingToggle = document.getElementById('pendingToggle');
+    const confirmedToggle = document.getElementById('confirmedToggle');
+    
+    if (view === 'pending') {
+      if (pendingToggle.checked) {
+        confirmedToggle.checked = false;
+      }
+    } else if (view === 'confirmed') {
+      if (confirmedToggle.checked) {
+        pendingToggle.checked = false;
+      }
+    }
+    filterAndLoadOrders();
+  }
+  
+  // Custom Alert Modal Functions
+  function showGeneralAlert(title, message) {
+    document.getElementById('alertTitle').textContent = title;
+    document.getElementById('alertMessage').textContent = message;
+    document.getElementById('generalAlertModal').style.display = 'flex';
+  }
+
+  function closeGeneralAlert() {
+    document.getElementById('generalAlertModal').style.display = 'none';
+  }
+
+  // Event listener for date filter
+  document.getElementById('dateFilter').addEventListener('change', (e) => {
+    document.getElementById('todayBtn').classList.remove('active');
+    document.getElementById('yesterdayBtn').classList.remove('active');
+    setDateFilter(e.target.value);
+  });
+
+  // Check if logged in and load data on page load
+  window.onload = function() {
+    if (localStorage.getItem('loggedIn') === 'true') {
+      // The bug fix: call initializeData() directly on load if logged in
+      initializeData();
+      showDashboard();
+    }
+  };
+    
+  // Prevents the browser's default pull-to-refresh behavior
+  let touchstartY = 0;
+  document.body.addEventListener('touchstart', e => {
+      touchstartY = e.touches[0].clientY;
+  }, { passive: true });
+
+  document.body.addEventListener('touchmove', e => {
+      const touchmoveY = e.touches[0].clientY;
+      const scrollY = window.scrollY;
+
+      if (scrollY === 0 && touchmoveY > touchstartY) {
+          e.preventDefault();
+      }
+  }, { passive: false });
+</script>
+</body>
+</html>
