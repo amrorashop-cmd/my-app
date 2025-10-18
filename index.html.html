@@ -848,19 +848,45 @@
 
 
 <script>
-  // Correct URL with gid=0 added
+  // === CONFIG ===
   const sheetURL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTPhds1HWhfOmvt3CWWC6xrVFhzAPchWlfCzRHqk5Bxc5MMPnnNvN6uiET9q9OoI5RBrU1hgyopZiQF/pub?output=csv';
   const PASSWORD = '969377';
 
-  let orders = [], allOrders = [], index = 0, currentView = 'all';
+  // === CHUNKING + STATE ===
+  let orders = [];       // filtered / currently visible orders (used by UI)
+  let allOrders = [];    // parsed orders accumulated gradually
+  let rawRows = [];      // raw CSV rows (strings) from fetch
+  let index = 0;
+  let currentView = 'all';
+
+  const CHUNK_SIZE = 200; // adjust: 100-300 is safe for mobiles
+  let currentChunk = 0;
   let isDataLoaded = false;
 
-  // 🔐 Login Check
+  // -------------------------
+  // Utility: robust CSV split that ignores commas inside quotes
+  // -------------------------
+  function splitCsvLine(line) {
+    // Split on commas not inside quotes
+    const parts = line.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/);
+    return parts.map(p => {
+      p = p.trim();
+      if (p.startsWith('"') && p.endsWith('"')) {
+        p = p.slice(1, -1).replace(/""/g, '"'); // unescape double quotes
+      }
+      return p;
+    });
+  }
+
+  // -------------------------
+  // LOGIN
+  // -------------------------
   function checkPassword() {
     const pass = document.getElementById('passwordInput').value;
     if (pass === PASSWORD) {
       localStorage.setItem('loggedIn', 'true');
       showDashboard();
+      initializeData(); // load after login to be safe
     } else {
       showGeneralAlert("Wrong Password", "Please enter the correct password.");
     }
@@ -870,23 +896,23 @@
     document.getElementById('loginPage').style.display = 'none';
     document.getElementById('orderDashboard').style.display = 'flex';
     document.getElementById('utilityButtons').style.display = 'flex';
-    
-    // Set default date filter to today
     setDateFilter('today');
   }
 
   function logout() {
-      if (confirm("Are you sure you want to log out?")) {
-          localStorage.removeItem('loggedIn');
-          location.reload();
-      }
+    if (confirm("Are you sure you want to log out?")) {
+      localStorage.removeItem('loggedIn');
+      location.reload();
+    }
   }
-  
-  // New function to set date filter
+
+  // -------------------------
+  // Date filter
+  // -------------------------
   function setDateFilter(period) {
     const dateInput = document.getElementById('dateFilter');
     const today = new Date();
-    
+
     let targetDate;
     if (period === 'today') {
       targetDate = today;
@@ -897,85 +923,110 @@
       targetDate = new Date(period);
     }
     dateInput.value = targetDate.toISOString().split('T')[0];
-    
-    // Update active state of buttons
+
     const todayBtn = document.getElementById('todayBtn');
     const yesterdayBtn = document.getElementById('yesterdayBtn');
     todayBtn.classList.remove('active');
     yesterdayBtn.classList.remove('active');
-    
-    if (period === 'today') {
-        todayBtn.classList.add('active');
-    } else if (period === 'yesterday') {
-        yesterdayBtn.classList.add('active');
-    }
 
-    if (isDataLoaded) {
-      filterAndLoadOrders();
-    }
+    if (period === 'today') todayBtn.classList.add('active');
+    if (period === 'yesterday') yesterdayBtn.classList.add('active');
+
+    if (isDataLoaded) filterAndLoadOrders();
   }
 
-  // 📥 Load Data from Google Sheet CSV
-  // Optimized to load only once
+  // -------------------------
+  // Initialize & fetch CSV (only once)
+  // -------------------------
   async function initializeData() {
     try {
+      console.log('Fetching sheet...');
       const res = await fetch(sheetURL);
-      if (!res.ok) {
-        throw new Error(`HTTP error! status: ${res.status}`);
-      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const csv = await res.text();
-      const rows = csv.trim().split('\n').slice(1);
-      
-      allOrders = rows.map(row => {
-          const cols = row.split(',').map(c => c.trim());
-          const date = cols[10] ? new Date(cols[10]) : null;
-          return [...cols.slice(0, 10), date];
-      });
-      isDataLoaded = true;
 
-      // After fetching, immediately filter and load
-      filterAndLoadOrders();
-      
+      // parse rows (remove header)
+      rawRows = csv.trim().split('\n').slice(1);
+      allOrders = [];
+      currentChunk = 0;
+      isDataLoaded = false;
+
+      // start chunked processing
+      processNextChunk();
     } catch (e) {
       showGeneralAlert("Load Error", "Check your internet connection and sheet link.");
       console.error("Fetch Error:", e);
     }
   }
 
+  // -------------------------
+  // chunk parser: parse CHUNK_SIZE rows at a time
+  // -------------------------
+  function processNextChunk() {
+    if (!rawRows || rawRows.length === 0) {
+      isDataLoaded = true;
+      filterAndLoadOrders();
+      return;
+    }
+
+    const start = currentChunk * CHUNK_SIZE;
+    const end = Math.min(start + CHUNK_SIZE, rawRows.length);
+
+    for (let i = start; i < end; i++) {
+      const row = rawRows[i];
+      const cols = splitCsvLine(row);
+      // keep first 10 columns consistent with your UI; parse date column if exists at index 10
+      const date = cols[10] ? new Date(cols[10]) : null;
+      allOrders.push([...cols.slice(0, 10), date]);
+    }
+
+    currentChunk++;
+    console.log(`Chunk ${currentChunk} parsed — total parsed: ${allOrders.length}`);
+
+    // After first chunk parsed, show UI quickly
+    if (currentChunk === 1) {
+      isDataLoaded = true;
+      filterAndLoadOrders();
+    }
+
+    if (end < rawRows.length) {
+      // small delay so UI stays responsive
+      setTimeout(processNextChunk, 300);
+    } else {
+      console.log("All chunks parsed ✅ — total orders:", allOrders.length);
+    }
+  }
+
+  // -------------------------
+  // filter + load orders for UI (uses allOrders which fills over time)
+  // -------------------------
   function filterAndLoadOrders() {
     const showPending = document.getElementById('pendingToggle').checked;
     const showConfirmed = document.getElementById('confirmedToggle').checked;
     const deletedOrders = JSON.parse(localStorage.getItem('deletedOrders') || '[]');
     const selectedDate = document.getElementById('dateFilter').value;
-    
+
     orders = allOrders.filter(order => {
       const id = order[0];
       const isConfirmed = localStorage.getItem(`confirmed_${id}`) === 'true';
       const isDeleted = deletedOrders.includes(id);
-      
       if (isDeleted) return false;
-      
+
       const orderDate = order[10];
       if (selectedDate && orderDate) {
-          const selectedDateStr = new Date(selectedDate).toISOString().split('T')[0];
-          const orderDateStr = orderDate.toISOString().split('T')[0];
-          if (selectedDateStr !== orderDateStr) {
-              return false;
-          }
+        const selectedDateStr = new Date(selectedDate).toISOString().split('T')[0];
+        const orderDateStr = orderDate.toISOString().split('T')[0];
+        if (selectedDateStr !== orderDateStr) return false;
       }
 
-      if (showPending) {
-        return !isConfirmed;
-      } else if (showConfirmed) {
-        return isConfirmed;
-      } else {
-        return true;
-      }
+      if (showPending) return !isConfirmed;
+      if (showConfirmed) return isConfirmed;
+      return true;
     });
 
     const contentDiv = document.getElementById('dashboardContent');
     const noOrdersMessage = document.getElementById('noOrdersMessage');
-    
+
     if (orders.length > 0) {
       contentDiv.style.display = 'block';
       noOrdersMessage.style.display = 'none';
@@ -984,77 +1035,78 @@
     } else {
       contentDiv.style.display = 'none';
       noOrdersMessage.style.display = 'block';
-      updateCounts(); // No orders to show, but counts might still be non-zero
+      updateCounts();
     }
     updateRevenue();
     updateCounts();
   }
 
-  // UPDATED FUNCTION to correctly calculate revenue
+  // -------------------------
+  // revenue
+  // -------------------------
   function updateRevenue() {
     const selectedDate = document.getElementById('dateFilter').value;
     let totalRevenue = 0;
 
     if (!selectedDate) {
-        document.getElementById('todayRevenue').textContent = `₹0`;
-        return;
+      document.getElementById('todayRevenue').textContent = `₹0`;
+      return;
     }
-    
+
     const revenueOrders = allOrders.filter(order => {
-        const id = order[0];
-        const isConfirmed = localStorage.getItem(`confirmed_${id}`) === 'true';
-        const orderDate = order[10];
-        
-        if (!orderDate || !selectedDate) return false;
-        
-        const selectedDateStr = new Date(selectedDate).toISOString().split('T')[0];
-        const orderDateStr = orderDate.toISOString().split('T')[0];
-        
-        return isConfirmed && selectedDateStr === orderDateStr;
+      const id = order[0];
+      const isConfirmed = localStorage.getItem(`confirmed_${id}`) === 'true';
+      const orderDate = order[10];
+      if (!orderDate) return false;
+      const selectedDateStr = new Date(selectedDate).toISOString().split('T')[0];
+      const orderDateStr = orderDate.toISOString().split('T')[0];
+      return isConfirmed && selectedDateStr === orderDateStr;
     });
 
     revenueOrders.forEach(order => {
-        const price = parseFloat(order[8].replace(/[₹,]/g, ''));
-        if (!isNaN(price)) {
-            totalRevenue += price;
-        }
+      const rawPrice = (order[8] || '').toString();
+      const price = parseFloat(rawPrice.replace(/[₹,]/g, '')) || 0;
+      totalRevenue += price;
     });
 
     document.getElementById('todayRevenue').textContent = `₹${totalRevenue}`;
   }
 
-  // 📦 Load order details
+  // -------------------------
+  // load single order into UI
+  // -------------------------
   function loadOrder(i) {
     if (i < 0 || i >= orders.length) return;
     index = i;
 
     const [id, name, phone, address, landmark, pincode, city, state, price, product] = orders[i];
-    
-    document.getElementById('orderId').textContent = id;
-    document.getElementById('name').value = name;
-    document.getElementById('phone').value = phone.replace(/\D/g, '').slice(-10);
-    document.getElementById('address').value = address;
-    document.getElementById('landmark').value = landmark;
-    document.getElementById('pincode').value = pincode;
-    document.getElementById('city').value = city;
-    document.getElementById('state').value = state;
-    document.getElementById('orderPrice').textContent = price;
+
+    document.getElementById('orderId').textContent = id || '--';
+    document.getElementById('name').value = name || '';
+    document.getElementById('phone').value = (phone || '').replace(/\D/g, '').slice(-10);
+    document.getElementById('address').value = address || '';
+    document.getElementById('landmark').value = landmark || '';
+    document.getElementById('pincode').value = pincode || '';
+    document.getElementById('city').value = city || '';
+    document.getElementById('state').value = state || '';
+    document.getElementById('orderPrice').textContent = price || '--';
     document.getElementById('productName').textContent = product ? `Product: ${product}` : '';
 
     updateUIforConfirmation();
     updateNavigationButtons();
   }
-  
-  // Update UI based on confirmation status
+
+  // -------------------------
+  // UI changes for confirmation
+  // -------------------------
   function updateUIforConfirmation() {
     const id = document.getElementById('orderId').textContent;
     const isConfirmed = localStorage.getItem(`confirmed_${id}`) === 'true';
-    
+
     const dashboardContent = document.getElementById('dashboardContent');
     const confirmButton = document.getElementById('confirmButton');
     const unconfirmButton = document.getElementById('unconfirmButton');
 
-    // NEW LOGIC: Add/remove classes based on status
     if (isConfirmed) {
       dashboardContent.classList.add('confirmed-bg');
       dashboardContent.classList.remove('pending-bg');
@@ -1069,46 +1121,39 @@
     updateCounts();
   }
 
-  // Update navigation buttons enabled/disabled state
   function updateNavigationButtons() {
-      document.getElementById('prevBtn').disabled = index <= 0;
-      document.getElementById('nextBtn').disabled = index >= orders.length - 1;
+    document.getElementById('prevBtn').disabled = index <= 0;
+    document.getElementById('nextBtn').disabled = index >= orders.length - 1;
   }
-  
-  // 📝 Confirm an order
+
+  // -------------------------
+  // Confirm / Unconfirm
+  // -------------------------
   function confirmOrder() {
     const id = document.getElementById('orderId').textContent;
-    if (id) {
-      localStorage.setItem(`confirmed_${id}`, 'true');
-      updateUIforConfirmation();
-      
-      // Delay to ensure animation is visible before filtering
-      setTimeout(() => {
-        filterAndLoadOrders();
-      }, 500);
-    }
+    if (!id) return;
+    localStorage.setItem(`confirmed_${id}`, 'true');
+    updateUIforConfirmation();
+    setTimeout(() => filterAndLoadOrders(), 500); // animation time
   }
 
   function showUnconfirmModal() {
-      document.getElementById('unconfirmModal').style.display = 'flex';
+    document.getElementById('unconfirmModal').style.display = 'flex';
   }
 
-  // ❌ Unconfirm an order
   function unconfirmOrder(isConfirmed) {
-      const id = document.getElementById('orderId').textContent;
-      document.getElementById('unconfirmModal').style.display = 'none';
-
-      if (isConfirmed && id) {
-          localStorage.removeItem(`confirmed_${id}`);
-          updateUIforConfirmation();
-          // Delay to ensure animation is visible before filtering
-          setTimeout(() => {
-            filterAndLoadOrders();
-          }, 500);
-      }
+    const id = document.getElementById('orderId').textContent;
+    document.getElementById('unconfirmModal').style.display = 'none';
+    if (isConfirmed && id) {
+      localStorage.removeItem(`confirmed_${id}`);
+      updateUIforConfirmation();
+      setTimeout(() => filterAndLoadOrders(), 500);
+    }
   }
 
-  // 🗑️ Show custom delete confirmation modal
+  // -------------------------
+  // Delete / Recycle bin
+  // -------------------------
   function showDeleteConfirmModal() {
     const id = document.getElementById('orderId').textContent.trim();
     document.getElementById('deleteTitle').textContent = `Delete Order #${id}?`;
@@ -1116,32 +1161,31 @@
     document.getElementById('deleteConfirmModal').style.display = 'flex';
   }
 
-  // 🗑️ Delete/Archive an order
   function deleteOrder(isConfirmed) {
-      const id = document.getElementById('orderId').textContent.trim();
-      document.getElementById('deleteConfirmModal').style.display = 'none';
-      if (isConfirmed) {
-          let deletedOrders = JSON.parse(localStorage.getItem('deletedOrders') || '[]');
-          deletedOrders.push(id);
-          localStorage.setItem('deletedOrders', JSON.stringify(deletedOrders));
-
-          if (localStorage.getItem(`confirmed_${id}`)) {
-              localStorage.removeItem(`confirmed_${id}`);
-          }
-          
-          filterAndLoadOrders();
-      }
+    const id = document.getElementById('orderId').textContent.trim();
+    document.getElementById('deleteConfirmModal').style.display = 'none';
+    if (isConfirmed) {
+      let deletedOrders = JSON.parse(localStorage.getItem('deletedOrders') || '[]');
+      if (!deletedOrders.includes(id)) deletedOrders.push(id);
+      localStorage.setItem('deletedOrders', JSON.stringify(deletedOrders));
+      if (localStorage.getItem(`confirmed_${id}`)) localStorage.removeItem(`confirmed_${id}`);
+      filterAndLoadOrders();
+    }
   }
 
-
-  // 📋 Copy individual field
+  // -------------------------
+  // Copy / Call / Copy All
+  // -------------------------
   function copy(id) {
     const field = document.getElementById(id);
-    navigator.clipboard.writeText(field.value.trim());
-    showGeneralAlert("Copied!", `"${field.value.trim()}" has been copied to clipboard.`);
+    const val = field.value.trim();
+    navigator.clipboard.writeText(val).then(() => {
+      showGeneralAlert("Copied!", `"${val}" has been copied to clipboard.`);
+    }).catch(() => {
+      showGeneralAlert("Copy Failed", "Clipboard write failed.");
+    });
   }
 
-  // 📞 Call customer
   function callCustomer() {
     const phone = document.getElementById('phone').value;
     if (phone) {
@@ -1150,54 +1194,49 @@
     }
   }
 
-  // 📋 Copy All
   function copyAll() {
     const fields = ['name', 'phone', 'landmark', 'address', 'pincode', 'city', 'state'];
     const text = fields.map(f => document.getElementById(f).value.trim()).join('\n');
     navigator.clipboard.writeText(text).then(() => {
       showGeneralAlert("Copied All!", "All information has been copied to clipboard!");
+    }).catch(() => {
+      showGeneralAlert("Copy Failed", "Clipboard write failed.");
     });
   }
 
-  // ⏭️ Next Order
+  // -------------------------
+  // Navigation
+  // -------------------------
   function nextOrder() {
-    if (index < orders.length - 1) {
-      loadOrder(index + 1);
-    }
+    if (index < orders.length - 1) loadOrder(index + 1);
   }
 
-  // ⏮️ Previous Order
   function prevOrder() {
-    if (index > 0) {
-      loadOrder(index - 1);
-    }
+    if (index > 0) loadOrder(index - 1);
   }
 
-  // 🔍 Search Order by Number
   function searchOrder() {
     const num = document.getElementById('searchBox').value.trim();
     if (!num) return;
     const orderId = `#${num}`;
     const i = orders.findIndex(order => order[0] === orderId);
-    if (i !== -1) {
-      loadOrder(i);
-    } else {
-      showGeneralAlert("Order Not Found", "Please enter a valid order number.");
-    }
+    if (i !== -1) loadOrder(i);
+    else showGeneralAlert("Order Not Found", "Please enter a valid order number.");
   }
 
-  // 📊 Update Pending & Confirmed Counts (Today's count)
+  // -------------------------
+  // Counts + Pending list + Recycle
+  // -------------------------
   function updateCounts() {
     const deletedIds = JSON.parse(localStorage.getItem('deletedOrders') || '[]');
     const selectedDate = document.getElementById('dateFilter').value;
-    
-    // Filter all orders for the selected date
+
     const dailyOrders = allOrders.filter(order => {
-        const orderDate = order[10];
-        if (!orderDate || !selectedDate) return false;
-        const selectedDateStr = new Date(selectedDate).toISOString().split('T')[0];
-        const orderDateStr = orderDate.toISOString().split('T')[0];
-        return selectedDateStr === orderDateStr;
+      const orderDate = order[10];
+      if (!orderDate || !selectedDate) return false;
+      const selectedDateStr = new Date(selectedDate).toISOString().split('T')[0];
+      const orderDateStr = orderDate.toISOString().split('T')[0];
+      return selectedDateStr === orderDateStr;
     });
 
     const confirmedCount = dailyOrders.filter(order => {
@@ -1216,22 +1255,19 @@
     document.getElementById('confirmedCount').textContent = confirmedCount;
   }
 
-  // 🧾 Show list of pending orders (Today's only)
   function showPendingPopup() {
     const list = document.getElementById("pendingList");
     list.innerHTML = '';
     const deletedOrders = JSON.parse(localStorage.getItem('deletedOrders') || '[]');
     const selectedDate = document.getElementById('dateFilter').value;
-    
+
     const pendingOrders = allOrders.filter(order => {
       const id = order[0];
       const isConfirmed = localStorage.getItem(`confirmed_${id}`) === 'true';
       const orderDate = order[10];
-
       if (!orderDate || !selectedDate) return false;
       const selectedDateStr = new Date(selectedDate).toISOString().split('T')[0];
       const orderDateStr = orderDate.toISOString().split('T')[0];
-      
       return !isConfirmed && !deletedOrders.includes(id) && selectedDateStr === orderDateStr;
     });
 
@@ -1259,12 +1295,10 @@
     document.getElementById("pendingPopup").style.display = "flex";
   }
 
-  // 🗑️ Show Recycle Bin (All time)
   function showRecycleBinPopup() {
     const list = document.getElementById("recycleBinList");
     list.innerHTML = '';
     const deletedIds = JSON.parse(localStorage.getItem('deletedOrders') || '[]');
-
     const deletedOrders = allOrders.filter(order => deletedIds.includes(order[0]));
 
     if (deletedOrders.length === 0) {
@@ -1287,7 +1321,6 @@
     document.getElementById("recycleBinPopup").style.display = "flex";
   }
 
-  // 🔄 Restore order from Recycle Bin
   function restoreOrder(orderId) {
     let deletedOrders = JSON.parse(localStorage.getItem('deletedOrders') || '[]');
     const newDeletedOrders = deletedOrders.filter(id => id !== orderId);
@@ -1295,73 +1328,79 @@
     filterAndLoadOrders();
   }
 
-  // ❌ Close popup
   function closePopup(event, popupId) {
-    if (event && event.target.id === popupId) {
+    if (event && event.target && event.target.id === popupId) {
       document.getElementById(popupId).style.display = 'none';
     } else if (popupId) {
       document.getElementById(popupId).style.display = 'none';
     }
   }
 
-  // Handle the 'Show Only Pending' and 'Show Only Confirmed' toggles
   function toggleOrderView(view) {
     const pendingToggle = document.getElementById('pendingToggle');
     const confirmedToggle = document.getElementById('confirmedToggle');
-    
+
     if (view === 'pending') {
-      if (pendingToggle.checked) {
-        confirmedToggle.checked = false;
-      }
+      if (pendingToggle.checked) confirmedToggle.checked = false;
     } else if (view === 'confirmed') {
-      if (confirmedToggle.checked) {
-        pendingToggle.checked = false;
-      }
+      if (confirmedToggle.checked) pendingToggle.checked = false;
     }
     filterAndLoadOrders();
   }
-  
-  // Custom Alert Modal Functions
+
+  // -------------------------
+  // Alerts
+  // -------------------------
   function showGeneralAlert(title, message) {
     document.getElementById('alertTitle').textContent = title;
     document.getElementById('alertMessage').textContent = message;
     document.getElementById('generalAlertModal').style.display = 'flex';
   }
-
   function closeGeneralAlert() {
     document.getElementById('generalAlertModal').style.display = 'none';
   }
 
-  // Event listener for date filter
+  // -------------------------
+  // Date input change
+  // -------------------------
   document.getElementById('dateFilter').addEventListener('change', (e) => {
     document.getElementById('todayBtn').classList.remove('active');
     document.getElementById('yesterdayBtn').classList.remove('active');
     setDateFilter(e.target.value);
   });
 
-  // Check if logged in and load data on page load
+  // -------------------------
+  // Auto-load on page load if logged in
+  // -------------------------
   window.onload = function() {
     if (localStorage.getItem('loggedIn') === 'true') {
-      // The bug fix: call initializeData() directly on load if logged in
-      initializeData();
       showDashboard();
+      initializeData();
     }
   };
-    
-  // Prevents the browser's default pull-to-refresh behavior
+
+  // Prevent default pull-to-refresh
   let touchstartY = 0;
   document.body.addEventListener('touchstart', e => {
-      touchstartY = e.touches[0].clientY;
+    touchstartY = e.touches[0].clientY;
   }, { passive: true });
 
   document.body.addEventListener('touchmove', e => {
-      const touchmoveY = e.touches[0].clientY;
-      const scrollY = window.scrollY;
-
-      if (scrollY === 0 && touchmoveY > touchstartY) {
-          e.preventDefault();
-      }
+    const touchmoveY = e.touches[0].clientY;
+    const scrollY = window.scrollY;
+    if (scrollY === 0 && touchmoveY > touchstartY) e.preventDefault();
   }, { passive: false });
+
+  // Optional: manual refresh
+  function refreshOrders() {
+    rawRows = [];
+    allOrders = [];
+    orders = [];
+    currentChunk = 0;
+    isDataLoaded = false;
+    initializeData();
+    showGeneralAlert("Refreshing", "Reloading orders from the sheet...");
+  }
 </script>
 </body>
 </html>
